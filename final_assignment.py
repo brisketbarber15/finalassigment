@@ -5474,6 +5474,8 @@ if torch.cuda.is_available():
 else:
     print("Running on CPU")
 
+tabpfn_device = "cuda" if torch.cuda.is_available() else "cpu"
+
 
 
 lgb_params = {
@@ -5705,7 +5707,7 @@ from tabpfn.constants import ModelVersion
 
 tabpfn = TabPFNClassifier.create_default_for_version(
     ModelVersion.V3_5,
-    device="cuda"
+    device=tabpfn_device
 )
 
 start = time.time()
@@ -5802,7 +5804,7 @@ final_lgb_probs = final_lgb.predict_proba(
 
 final_tabpfn = TabPFNClassifier.create_default_for_version(
     ModelVersion.V3_5,
-    device="cuda"
+    device=tabpfn_device
 )
 
 final_tabpfn.fit(X_final_train, y_final_train)
