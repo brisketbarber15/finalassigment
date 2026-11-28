@@ -90,7 +90,7 @@ The following list consolidates works and reports named in the market-analysis d
 - **[R24]** American Customer Satisfaction Index. (2026). *Telecommunications, Cell Phone, and Smartwatch Study*.
 - **[R25]** T-Mobile. (2025). *2025 Annual Report*.
 - **[R26]** Federal Communications Commission. (2026). *FCC Clears the Way for American Leadership in Next-Gen, Direct-to-Device Connectivity*. Verify release date and document identifier.
-- **[R27]** Mozer, M. C., et al. (2000). “Predicting Subscriber Dissatisfaction and Improving Retention in the Wireless Telecommunications Industry.” *IEEE Transactions on Neural Networks*. Verify volume, issue, page range, and DOI.
+- **[R27]** Mozer, M. C., Wolniewicz, R., Grimes, D. B., Johnson, E., & Kaushansky, H. (2000). “Predicting Subscriber Dissatisfaction and Improving Retention in the Wireless Telecommunications Industry.” *IEEE Transactions on Neural Networks, 11*(3), 690–696. https://doi.org/10.1109/72.846740.
 
 ## Synchronization note
 
