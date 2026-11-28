@@ -43624,6 +43624,8 @@ plt.show()
     
 
 
+**Rerun required before submission:** The nested early-stopping correction changes the out-of-fold model evaluation. Re-execute this section and all downstream OOF-based segmentation, capacity, and business-impact analyses, then refresh the associated numerical narrative. Existing values below are from the prior run and are not final results.
+
 #### Risk–Value Customer Segmentation
 
 Out-of-fold LightGBM predictions were combined with average monthly revenue (rev_Mean) to classify customers into four risk–value segments using median-based thresholds. The model achieved an OOF ROC-AUC of 0.6971, average precision of 0.6828, and Brier score of 0.2201.
@@ -50311,6 +50313,10 @@ print(X_engineered.dtypes.value_counts())
 
 ### Model selection, development, and evaluation
 
+**Execution gate before submission:** The LightGBM early-stopping procedure has been corrected to select iterations using an inner split of each outer training fold. Re-run the model-development cells and all downstream OOF-based segmentation, capacity, and business-impact cells before relying on their reported numbers. Existing values from the previous run are historical context and are not final results.
+
+**Output note:** Cached rendered charts and HTML tables have been removed from the notebook to keep the file compact. Re-run the relevant cells to regenerate these visual outputs; plain-text outputs are retained where available.
+
 
 ```python
 
@@ -50369,20 +50375,35 @@ def run_lgb_experiment(X, y, folds, params, experiment_name):
 
     for fold, (train_idx, valid_idx) in enumerate(folds, start=1):
 
-        X_train = X.iloc[train_idx]
-        X_valid = X.iloc[valid_idx]
+        # Keep the outer validation fold untouched until final evaluation.
+        X_outer_train = X.iloc[train_idx]
+        y_outer_train = y.iloc[train_idx]
+        X_outer_valid = X.iloc[valid_idx]
+        y_outer_valid = y.iloc[valid_idx]
 
-        y_train = y.iloc[train_idx]
-        y_valid = y.iloc[valid_idx]
+        # Select the boosting iteration using only an inner split of the
+        # outer training data.
+        inner_cv = StratifiedKFold(
+            n_splits=5,
+            shuffle=True,
+            random_state=42 + fold
+        )
+        inner_train_idx, inner_valid_idx = next(
+            inner_cv.split(X_outer_train, y_outer_train)
+        )
 
-        model = lgb.LGBMClassifier(**params)
+        X_inner_train = X_outer_train.iloc[inner_train_idx]
+        y_inner_train = y_outer_train.iloc[inner_train_idx]
+        X_inner_valid = X_outer_train.iloc[inner_valid_idx]
+        y_inner_valid = y_outer_train.iloc[inner_valid_idx]
 
         fold_start = time.time()
 
-        model.fit(
-            X_train,
-            y_train,
-            eval_set=[(X_valid, y_valid)],
+        early_model = lgb.LGBMClassifier(**params)
+        early_model.fit(
+            X_inner_train,
+            y_inner_train,
+            eval_set=[(X_inner_valid, y_inner_valid)],
             eval_metric="auc",
             callbacks=[
                 lgb.early_stopping(100, verbose=False),
@@ -50390,22 +50411,35 @@ def run_lgb_experiment(X, y, folds, params, experiment_name):
             ]
         )
 
-        predictions = model.predict_proba(X_valid)[:, 1]
+        best_iteration = (
+            early_model.best_iteration_
+            or params.get("n_estimators", 100)
+        )
+
+        # Refit on the complete outer training fold with the iteration
+        # count selected internally. The outer validation fold remains unseen.
+        final_params = {
+            **params,
+            "n_estimators": int(best_iteration)
+        }
+        model = lgb.LGBMClassifier(**final_params)
+        model.fit(X_outer_train, y_outer_train)
+
+        predictions = model.predict_proba(X_outer_valid)[:, 1]
         oof_preds[valid_idx] = predictions
 
-        fold_auc = roc_auc_score(y_valid, predictions)
-        fold_ap = average_precision_score(y_valid, predictions)
-        fold_brier = brier_score_loss(y_valid, predictions)
+        fold_auc = roc_auc_score(y_outer_valid, predictions)
+        fold_ap = average_precision_score(y_outer_valid, predictions)
+        fold_brier = brier_score_loss(y_outer_valid, predictions)
 
         fold_time = time.time() - fold_start
-        best_iteration = model.best_iteration_
 
         fold_results.append({
             "fold": fold,
             "auc": fold_auc,
             "average_precision": fold_ap,
             "brier": fold_brier,
-            "best_iteration": best_iteration,
+            "best_iteration": int(best_iteration),
             "training_time": fold_time
         })
 
@@ -50738,7 +50772,17 @@ lgb_test_probs = lgb_final.predict_proba(X_test)[:, 1]
 
 
 ```python
-os.environ["TABPFN_TOKEN"] = "<REDACTED_REVOKED_TOKEN>"
+# Store TABPFN_TOKEN in Google Colab Secrets. Do not hard-code credentials.
+from google.colab import userdata
+
+tabpfn_token = userdata.get("TABPFN_TOKEN")
+if not tabpfn_token:
+    raise RuntimeError(
+        "Missing TABPFN_TOKEN. Add it to Google Colab Secrets before running TabPFN."
+    )
+
+os.environ["TABPFN_TOKEN"] = tabpfn_token
+del tabpfn_token
 ```
 
 
@@ -50954,6 +50998,8 @@ print(pd.Series(blend_results))
     Brier Score          0.223223
     dtype: float64
 
+
+**Rerun required before submission:** The nested early-stopping correction changes the out-of-fold model evaluation. Re-execute this section and all downstream OOF-based segmentation, capacity, and business-impact analyses, then refresh the associated numerical narrative. Existing values below are from the prior run and are not final results.
 
 To assess whether the engineered features provided additional predictive information, two LightGBM configurations were evaluated using identical five-fold stratified cross-validation splits and hyperparameter settings.
 
@@ -51210,6 +51256,8 @@ The ensemble remains an experimental configuration rather than the selected best
 These findings are subject to the limitations of the available dataset, particularly its uncertain sampling procedure and population representativeness. Before operational deployment, the company should retrain and validate the candidate models using its own customer data, establish appropriate temporal validation, assess probability calibration, and determine business-specific decision thresholds.
 
 ## Business Impact Measurement
+
+**Rerun required before submission:** The nested early-stopping correction changes the out-of-fold model evaluation. Re-execute this section and all downstream OOF-based segmentation, capacity, and business-impact analyses, then refresh the associated numerical narrative. Existing values below are from the prior run and are not final results.
 
 #### Analytical Setup
 
@@ -51812,6 +51860,8 @@ risk_summary
 
 
 
+
+**Rerun required before submission:** The nested early-stopping correction changes the out-of-fold model evaluation. Re-execute this section and all downstream OOF-based segmentation, capacity, and business-impact analyses, then refresh the associated numerical narrative. Existing values below are from the prior run and are not final results.
 
 Customers were classified into low-, borderline-, and high-risk categories using their out-of-fold LightGBM churn-risk scores. The classification boundaries were 0.60 and 0.70, with scores between these thresholds treated as borderline.
 
@@ -52498,6 +52548,8 @@ impact_results.sort_values(
 
 
 
+**Rerun required before submission:** The nested early-stopping correction changes the out-of-fold model evaluation. Re-execute this section and all downstream OOF-based segmentation, capacity, and business-impact analyses, then refresh the associated numerical narrative. Existing values below are from the prior run and are not final results.
+
 ### Capacity-Constrained Retention Prioritization Simulation
 
 Four customer-selection strategies were compared under intervention capacities of 5%, 10%, and 20% of the analytical sample: random selection, churn-risk-only prioritization, customer-value-only prioritization, and combined risk–value prioritization.
@@ -53044,6 +53096,8 @@ retention_sensitivity.round(2)
 
 
 
+**Rerun required before submission:** The nested early-stopping correction changes the out-of-fold model evaluation. Re-execute this section and all downstream OOF-based segmentation, capacity, and business-impact analyses, then refresh the associated numerical narrative. Existing values below are from the prior run and are not final results.
+
 The capacity-constrained simulation demonstrated how the proposed risk–value prioritization system allocates retention resources across customer segments.
 
 At 5% and 10% intervention capacity, the selected customers consisted entirely of high-value segments. At 20% capacity, the system expanded its selection to include borderline-value and high-risk/low-value customers. High-value segments accounted for approximately 75.07% of the selected portfolio's sample monthly revenue at this capacity.
@@ -53177,6 +53231,8 @@ plt.show()
     
 
 
+**Rerun required before submission:** The nested early-stopping correction changes the out-of-fold model evaluation. Re-execute this section and all downstream OOF-based segmentation, capacity, and business-impact analyses, then refresh the associated numerical narrative. Existing values below are from the prior run and are not final results.
+
 The 10% retention-capacity scenario provides an illustrative view of the potential business outcomes of implementing the proposed risk–value prioritization system. Under this scenario, the system selects 10,000 customers, including 6,943 observations that subsequently received a churn label.
 
 A sensitivity analysis was conducted to examine how different hypothetical intervention-effectiveness rates could influence retention outcomes. Assuming a 10% effectiveness rate, approximately 694 customers could potentially be retained. Based on the average monthly revenue associated with the selected churn-labeled customers, this corresponds to an estimated gross monthly revenue proxy of approximately 63,321 and an annualized proxy of approximately 759,851.
@@ -53193,7 +53249,7 @@ Based on the exploratory analysis, predictive modeling results, and illustrative
 
 Company A should pilot the proposed Risk–Value-Based Customer Retention Prioritization System to allocate limited retention resources according to both predicted churn risk and customer value.
 
-The capacity-constrained simulation demonstrated that risk-only prioritization captures more churn-labeled customers, whereas risk–value prioritization produces a shortlist with greater average monthly revenue. At 10% intervention capacity, the risk–value strategy represented approximately 80.5% more sample monthly revenue than risk-only prioritization, although it captured 964 fewer churn-labeled observations. This highlights the trade-off between maximizing churn identification and prioritizing customers with greater revenue contribution.
+The capacity-constrained simulation demonstrated that risk-only prioritization captures more churn-labeled customers, whereas risk–value prioritization produces a shortlist with greater average monthly revenue. At 10% intervention capacity, the risk–value strategy represented approximately 80.5% more total sample monthly revenue than risk-only prioritization, although it captured 964 fewer churn-labeled observations. This highlights the trade-off between maximizing churn identification and prioritizing customers with greater revenue contribution.
 
 Before deployment, Company A should establish appropriate intervention capacity, customer-value thresholds, and prioritization policies using its actual operational and financial data.
 
