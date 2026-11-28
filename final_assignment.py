@@ -5489,20 +5489,35 @@ def run_lgb_experiment(X, y, folds, params, experiment_name):
 
     for fold, (train_idx, valid_idx) in enumerate(folds, start=1):
 
-        X_train = X.iloc[train_idx]
-        X_valid = X.iloc[valid_idx]
+        # Keep the outer validation fold untouched until final evaluation.
+        X_outer_train = X.iloc[train_idx]
+        y_outer_train = y.iloc[train_idx]
+        X_outer_valid = X.iloc[valid_idx]
+        y_outer_valid = y.iloc[valid_idx]
 
-        y_train = y.iloc[train_idx]
-        y_valid = y.iloc[valid_idx]
+        # Select the boosting iteration using only an inner split of the
+        # outer training data.
+        inner_cv = StratifiedKFold(
+            n_splits=5,
+            shuffle=True,
+            random_state=42 + fold
+        )
+        inner_train_idx, inner_valid_idx = next(
+            inner_cv.split(X_outer_train, y_outer_train)
+        )
 
-        model = lgb.LGBMClassifier(**params)
+        X_inner_train = X_outer_train.iloc[inner_train_idx]
+        y_inner_train = y_outer_train.iloc[inner_train_idx]
+        X_inner_valid = X_outer_train.iloc[inner_valid_idx]
+        y_inner_valid = y_outer_train.iloc[inner_valid_idx]
 
         fold_start = time.time()
 
-        model.fit(
-            X_train,
-            y_train,
-            eval_set=[(X_valid, y_valid)],
+        early_model = lgb.LGBMClassifier(**params)
+        early_model.fit(
+            X_inner_train,
+            y_inner_train,
+            eval_set=[(X_inner_valid, y_inner_valid)],
             eval_metric="auc",
             callbacks=[
                 lgb.early_stopping(100, verbose=False),
@@ -5510,22 +5525,35 @@ def run_lgb_experiment(X, y, folds, params, experiment_name):
             ]
         )
 
-        predictions = model.predict_proba(X_valid)[:, 1]
+        best_iteration = (
+            early_model.best_iteration_
+            or params.get("n_estimators", 100)
+        )
+
+        # Refit on the complete outer training fold with the iteration
+        # count selected internally. The outer validation fold remains unseen.
+        final_params = {
+            **params,
+            "n_estimators": int(best_iteration)
+        }
+        model = lgb.LGBMClassifier(**final_params)
+        model.fit(X_outer_train, y_outer_train)
+
+        predictions = model.predict_proba(X_outer_valid)[:, 1]
         oof_preds[valid_idx] = predictions
 
-        fold_auc = roc_auc_score(y_valid, predictions)
-        fold_ap = average_precision_score(y_valid, predictions)
-        fold_brier = brier_score_loss(y_valid, predictions)
+        fold_auc = roc_auc_score(y_outer_valid, predictions)
+        fold_ap = average_precision_score(y_outer_valid, predictions)
+        fold_brier = brier_score_loss(y_outer_valid, predictions)
 
         fold_time = time.time() - fold_start
-        best_iteration = model.best_iteration_
 
         fold_results.append({
             "fold": fold,
             "auc": fold_auc,
             "average_precision": fold_ap,
             "brier": fold_brier,
-            "best_iteration": best_iteration,
+            "best_iteration": int(best_iteration),
             "training_time": fold_time
         })
 
@@ -5644,7 +5672,21 @@ lgb_final.fit(X_train_pool, y_train_pool)
 
 lgb_test_probs = lgb_final.predict_proba(X_test)[:, 1]
 
-os.environ["TABPFN_TOKEN"] = "tabpfn_sk_UmJkUHtrtVwOQ54VayOXes09jXsGQAAtl9HHhX9wmeQ"
+"""### TabPFN authentication
+
+**Authentication requirement:** Running the TabPFN experiments requires a valid Prior Labs authentication token and acceptance of the applicable model license. Before executing this section, add a secret named `TABPFN_TOKEN` in Google Colab's Secrets panel and grant notebook access. The token is loaded at runtime and is intentionally excluded from this notebook and repository. Without a valid token and the required license acceptance, the TabPFN experiments cannot be reproduced.
+"""
+
+from google.colab import userdata
+
+tabpfn_token = userdata.get("TABPFN_TOKEN")
+if not tabpfn_token:
+    raise RuntimeError(
+        "Missing TABPFN_TOKEN. Add it to Google Colab Secrets before running TabPFN."
+    )
+
+os.environ["TABPFN_TOKEN"] = tabpfn_token
+del tabpfn_token
 
 from tabpfn import TabPFNClassifier
 from tabpfn.constants import ModelVersion
