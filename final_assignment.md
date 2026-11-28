@@ -50731,7 +50731,7 @@ lgb_test_probs = lgb_final.predict_proba(X_test)[:, 1]
 
 
 ```python
-os.environ["TABPFN_TOKEN"] = "tabpfn_sk_UmJkUHtrtVwOQ54VayOXes09jXsGQAAtl9HHhX9wmeQ"
+os.environ["TABPFN_TOKEN"] = "<REDACTED_REVOKED_TOKEN>"
 ```
 
 
