@@ -34,12 +34,98 @@ The proposed solution is a **Risk–Value-Based Customer Retention Prioritizatio
 ## Imports
 """
 
-from google.colab import drive
-import os
-from pathlib import Path
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
+from google.colab import (
+    drive,
+)
+from itertools import (
+    combinations,
+)
+from lightgbm import (
+    LGBMClassifier,
+)
+from matplotlib.ticker import (
+    PercentFormatter,
+)
+from pathlib import (
+    Path,
+)
+from scipy.cluster.hierarchy import (
+    dendrogram,
+    fcluster,
+    linkage,
+)
+from scipy.spatial.distance import (
+    squareform,
+)
+from scipy.stats import (
+    MonteCarloMethod,
+    chi2_contingency,
+    fisher_exact,
+    kruskal,
+    mannwhitneyu,
+)
+from sklearn.cluster import (
+    KMeans,
+)
+from sklearn.compose import (
+    ColumnTransformer,
+)
+from sklearn.decomposition import (
+    PCA,
+)
+from sklearn.impute import (
+    SimpleImputer,
+)
+from sklearn.linear_model import (
+    LogisticRegression,
+)
+from sklearn.metrics import (
+    adjusted_rand_score,
+    average_precision_score,
+    brier_score_loss,
+    calinski_harabasz_score,
+    davies_bouldin_score,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+    silhouette_score,
+)
+from sklearn.mixture import (
+    GaussianMixture,
+)
+from sklearn.model_selection import (
+    StratifiedKFold,
+    cross_val_predict,
+    cross_validate,
+    train_test_split,
+)
+from sklearn.pipeline import (
+    Pipeline,
+)
+from sklearn.preprocessing import (
+    OneHotEncoder,
+    StandardScaler,
+)
+from statsmodels.stats.contingency_tables import (
+    Table2x2,
+)
+from statsmodels.stats.multitest import (
+    multipletests,
+)
+from statsmodels.stats.outliers_influence import (
+    variance_inflation_factor,
+)
+from statsmodels.tools.tools import (
+    add_constant,
+)
+from tabpfn import (
+    TabPFNClassifier,
+)
+from tabpfn.constants import (
+    ModelVersion,
+)
+import lightgbm as lgb, matplotlib.pyplot as plt, numpy as np, os, pandas as pd, seaborn as sns, sklearn, statsmodels.api as sm, tabpfn, time, torch
 
 """## Data Retrieval
 
@@ -84,7 +170,6 @@ dataset = pd.merge(
 The initial state of the combined dataset will be save to avoid accidental modifications and ensure reproducibility.
 """
 
-from pathlib import Path
 
 dataset.to_csv(Path("./Telecom.csv"), index=False)
 
@@ -688,7 +773,6 @@ conditional_prob("ownrent", "numbcars")
 
 conditional_prob("HHstatin", "numbcars")
 
-from scipy.stats import fisher_exact
 
 mask = dataset.loc[
     dataset["infobase"] == "M",
@@ -706,7 +790,6 @@ display(table)
 print("Odds ratio:", odds_ratio)
 print("P-value:", p_value)
 
-from statsmodels.stats.contingency_tables import Table2x2
 
 table = Table2x2(
     [[40220, 21857],
@@ -759,7 +842,6 @@ display(table)
 print("Odds ratio:", odds_ratio)
 print("P-value:", p_value)
 
-import statsmodels.api as sm
 
 y = dataset["churn"].astype(float)
 
@@ -841,7 +923,6 @@ missing_summary = pd.DataFrame({
 
 display(missing_summary)
 
-from itertools import combinations
 
 pairwise_results = []
 
@@ -960,7 +1041,6 @@ for group, col in mask_groups.items():
 tenure_comparison = pd.DataFrame(tenure_results)
 display(tenure_comparison.round(2))
 
-from scipy.stats import mannwhitneyu
 
 test_results = []
 
@@ -989,7 +1069,6 @@ for group, col in mask_groups.items():
 tenure_tests = pd.DataFrame(test_results)
 display(tenure_tests)
 
-from statsmodels.stats.multitest import multipletests
 
 tenure_tests["p_adjusted"] = multipletests(
     tenure_tests["p_value"],
@@ -1021,7 +1100,6 @@ for group, col in mask_groups.items():
 equipment_comparison = pd.DataFrame(equipment_results)
 display(equipment_comparison.round(2))
 
-from scipy.stats import mannwhitneyu
 
 equipment_tests = []
 
@@ -1059,7 +1137,6 @@ equipment_tests["p_adjusted"] = multipletests(
 
 display(equipment_tests.round(5))
 
-from scipy.stats import chi2_contingency
 
 categorical_cols = ["dualband", "refurb_new", "area"]
 
@@ -1109,8 +1186,6 @@ categorical_tests["p_adjusted"] = multipletests(
 
 display(categorical_tests.round(5))
 
-from scipy.stats import chi2_contingency, MonteCarloMethod
-from statsmodels.stats.multitest import multipletests
 
 categorical_results = []
 
@@ -1267,7 +1342,6 @@ It is apparent that one effective use of these datasets is to be used for client
 """
 
 # @title Churn rate
-import matplotlib.pyplot as plt
 
 percentage = record.churn.mean()
 
@@ -1445,7 +1519,6 @@ Congressional Research Service. (2010). Spectrum Policy in the Age of Broadband.
 Cramton, P., Skrzypacz, A., & Wilson, R. (2007). The 700 MHz Spectrum Auction. Research paper.
 """
 
-import matplotlib.pyplot as plt
 
 years = [2003, 2004, 2005, 2006, 2007, 2008]
 hhi = [2151, 2450, 2674, 2706, 2674, 2848]
@@ -1673,8 +1746,6 @@ Pew Research Center. (2012). Privacy and Data Management on Mobile Devices. Read
 Federal Communications Commission. (2013). Declaratory Ruling on Customer Proprietary Network Information (FCC 13-89). Read ruling. Regulatory context for customer information protection.
 """
 
-import pandas as pd
-import matplotlib.pyplot as plt
 
 activities = pd.DataFrame({
     "Activity": [
@@ -1734,8 +1805,6 @@ References:
 6. Congressional Research Service. (2005). Wireless Technology and Spectrum Demand: Third Generation (3G) and Beyond. Read report.
 """
 
-import pandas as pd
-import matplotlib.pyplot as plt
 
 smartphone_data = pd.DataFrame({
     "Category": [
@@ -1944,9 +2013,6 @@ Read research abstract — evidence on personalized retention offers.
 7. Mozer, M. C., et al. (2000). Predicting Subscriber Dissatisfaction and Improving Retention in the Wireless Telecommunications Industry. IEEE Transactions on Neural Networks.
 """
 
-import matplotlib.pyplot as plt
-import pandas as pd
-from matplotlib.ticker import PercentFormatter
 
 churn_data = pd.DataFrame({
     "Customer type": ["Postpaid phone", "Prepaid"],
@@ -2482,7 +2548,6 @@ zero_profile = pd.DataFrame({
 
 display(zero_profile.round(2))
 
-import matplotlib.pyplot as plt
 
 plot_groups = {
     "Call activity": [
@@ -2735,9 +2800,6 @@ Overall, this investigation identifies substantial redundancy among cumulative a
 #### Financial variables vs. usage
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
 pairs = [
     ("rev_Mean", "mou_Mean"),
@@ -2803,9 +2865,6 @@ Overall, these findings indicate that customer spending and telecommunications a
 #### Tenure vs. behavior
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
 tenure_vars = [
     "rev_Mean",
@@ -2913,9 +2972,6 @@ Overall, tenure alone has a relatively weak relationship with monthly customer s
 #### Equipment vs. behavior
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
 equipment_vars = [
     "eqpdays", "hnd_price",
@@ -3015,9 +3071,6 @@ Overall, equipment characteristics are associated with differences in customer b
 #### Household profiles vs. behavior
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
 household_vars = [
     "ownrent", "dwlltype", "adults",
@@ -3101,10 +3154,6 @@ Overall, household attributes are associated with differences in observed custom
 #### Geographic Variation
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-from scipy.stats import kruskal
 
 metrics = [
     "rev_Mean", "totmrc_Mean", "mou_Mean",
@@ -3210,15 +3259,7 @@ Overall, the EDA suggests that customer financial behavior, telecommunications a
 #### Multivariate correlation and redundancy analysis
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-import seaborn as sns
 
-from scipy.cluster.hierarchy import (
-    linkage, dendrogram, fcluster
-)
-from scipy.spatial.distance import squareform
 
 features = [
     "rev_Mean", "totmrc_Mean", "totrev", "adjrev",
@@ -3368,11 +3409,7 @@ Overall, the analysis identifies substantial redundancy among selected predictor
 ##### Multicollinearity diagnostics using VIF
 """
 
-import pandas as pd
-import numpy as np
 
-from statsmodels.stats.outliers_influence import variance_inflation_factor
-from statsmodels.tools.tools import add_constant
 
 features = [
     "rev_Mean", "totmrc_Mean", "totrev", "adjrev",
@@ -3450,12 +3487,7 @@ Overall, the analysis identifies potential coefficient instability and interpret
 ##### Principal Component Analysis
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
-from sklearn.preprocessing import StandardScaler
-from sklearn.decomposition import PCA
 
 features = [
     "rev_Mean", "totmrc_Mean", "totrev", "adjrev",
@@ -3642,21 +3674,8 @@ Overall, the analysis indicates that the selected numerical features contain sub
 #### Customer profiling and segmentation
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
-from sklearn.preprocessing import StandardScaler
-from sklearn.decomposition import PCA
-from sklearn.cluster import KMeans
-from sklearn.mixture import GaussianMixture
 
-from sklearn.metrics import (
-    silhouette_score,
-    calinski_harabasz_score,
-    davies_bouldin_score,
-    adjusted_rand_score
-)
 
 features = [
     "rev_Mean", "totmrc_Mean", "totrev", "adjrev",
@@ -3903,9 +3922,6 @@ Overall, the exploratory segmentation identifies two broad customer profiles dif
 ### Business-Outcome Assessment
 """
 
-from sklearn.metrics import roc_auc_score
-import numpy as np
-import pandas as pd
 
 target = "churn"
 
@@ -3956,9 +3972,6 @@ churn_numeric_comparison = (
 
 churn_numeric_comparison.head(15)
 
-from scipy.stats import chi2_contingency
-import numpy as np
-import pandas as pd
 
 categorical_features = [
     "hnd_webcap",
@@ -4016,7 +4029,6 @@ Overall, churn is a plausible candidate outcome for a predictive analysis becaus
 An important limitation concerns temporal validity. Although churn is defined over days 31–60 after the observation date, the reference periods of several predictor variables are not fully specified. Their availability before the prediction point must therefore be established before using them in a predictive model. Otherwise, the model could incorporate information that would not have been available when a business decision was made.
 """
 
-import pandas as pd
 
 temporal_groups = {
     "explicit_lookback": [
@@ -4119,17 +4131,8 @@ Therefore, the dataset does not provide sufficient information to certify the en
 This limitation does not establish that the dataset contains temporal leakage. Rather, it identifies an unresolved documentation constraint that must be acknowledged when interpreting predictive performance.
 """
 
-import numpy as np
-import pandas as pd
 
-from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
-from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, cross_validate
 
-from lightgbm import LGBMClassifier
 
 
 
@@ -4370,9 +4373,6 @@ Service experience improvement is relevant to the wireless industry, but the dat
 Based on the initial comparison, customer retention, customer value optimization, and customer segmentation offer the strongest opportunities for further investigation. A particularly promising direction is to combine customer retention risk with financial contribution to prioritize retention resources according to potential economic value. However, the final business problem should be selected only after validating the sampling procedure, temporal limitations, and commercial usefulness of the available customer information.
 """
 
-import numpy as np
-import pandas as pd
-from sklearn.metrics import roc_auc_score
 
 value_cols = [
     "rev_Mean",
@@ -4496,8 +4496,6 @@ tenure_value_profile.round(4)
 
 """The churn-label share varies across customer-tenure groups, reaching its highest value among customers with 13–24 months of tenure (51.72%). The share does not follow a consistent increasing or decreasing trend across tenure groups. Customers with 49 or more months of tenure have the lowest observed share (44.31%), but this group contains only 1,045 observations. Tenure should therefore be considered when evaluating customer revenue and retention patterns, particularly because cumulative revenue measures are influenced by the length of the customer relationship."""
 
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
-from sklearn.metrics import roc_auc_score, average_precision_score, brier_score_loss
 
 cv = StratifiedKFold(
     n_splits=5,
@@ -4566,8 +4564,6 @@ priority_summary = (
 
 priority_summary
 
-import matplotlib.pyplot as plt
-import seaborn as sns
 
 plot_data = (
     customer_analysis
@@ -4686,9 +4682,6 @@ Supporting evidence
 ### Churn risk classification
 """
 
-import matplotlib.pyplot as plt
-import seaborn as sns
-import numpy as np
 
 risk_analysis = pd.DataFrame({
     "risk_score": oof_predictions,
@@ -4726,11 +4719,6 @@ risk_analysis.groupby("churn")["risk_score"].quantile(
     [0.10, 0.25, 0.50, 0.75, 0.90]
 ).unstack().round(4)
 
-from sklearn.metrics import (
-    precision_score,
-    recall_score,
-    f1_score
-)
 
 thresholds = np.arange(0.30, 0.81, 0.05)
 
@@ -5175,7 +5163,6 @@ change_corr = window_data[change_cols].corr(method="spearman")
 
 display(change_corr.round(3))
 
-from sklearn.metrics import roc_auc_score
 
 for col in change_cols:
 
@@ -5417,7 +5404,6 @@ print("Baseline:", X_base.shape)
 print("Engineered:", X_engineered.shape)
 print("Target:", y.shape)
 
-from sklearn.model_selection import StratifiedKFold
 
 cv = StratifiedKFold(
     n_splits=5,
@@ -5467,9 +5453,6 @@ print(X_engineered.dtypes.value_counts())
 ### Model selection, development, and evaluation
 """
 
-import torch
-import tabpfn
-import sklearn
 
 print("TabPFN:", tabpfn.__version__)
 print("PyTorch:", torch.__version__)
@@ -5482,16 +5465,7 @@ if torch.cuda.is_available():
 else:
     print("Running on CPU")
 
-import lightgbm as lgb
-import numpy as np
-import pandas as pd
-import time
 
-from sklearn.metrics import (
-    roc_auc_score,
-    average_precision_score,
-    brier_score_loss
-)
 
 lgb_params = {
     "objective": "binary",
@@ -5648,7 +5622,6 @@ for metric in ["oof_auc", "oof_ap", "oof_brier"]:
 
     print(f"{metric}: {difference:+.6f}")
 
-from sklearn.model_selection import train_test_split
 
 sample_idx, _ = train_test_split(
     np.arange(len(y)),
@@ -5717,8 +5690,6 @@ if not tabpfn_token:
 os.environ["TABPFN_TOKEN"] = tabpfn_token
 del tabpfn_token
 
-from tabpfn import TabPFNClassifier
-from tabpfn.constants import ModelVersion
 
 tabpfn = TabPFNClassifier.create_default_for_version(
     ModelVersion.V3_5,
@@ -5737,11 +5708,6 @@ tabpfn_test_probs = tabpfn.predict_proba(X_test)[:, 1]
 
 tabpfn_inference_time = time.time() - start
 
-from sklearn.metrics import (
-    roc_auc_score,
-    average_precision_score,
-    brier_score_loss
-)
 
 results = []
 
@@ -6147,8 +6113,6 @@ Overall, the simulation illustrates the potential value of integrating churn ris
 These results represent retrospective prioritization outcomes rather than realized retention benefits. Revenue represented among selected customers must not be interpreted as revenue protected, and churn-labeled customers cannot be assumed to have been retained through intervention.
 """
 
-import matplotlib.pyplot as plt
-import seaborn as sns
 
 plot_data = impact_results.copy()
 plot_data["capacity_label"] = (
@@ -6291,9 +6255,6 @@ For Company A, the proposed system offers a structured approach to allocating li
 ### Post-business scenario
 """
 
-import matplotlib.pyplot as plt
-import seaborn as sns
-import pandas as pd
 
 capacity_breakdown["segment"] = (
     capacity_breakdown["risk_category"].str.replace(" Risk", "", regex=False)
