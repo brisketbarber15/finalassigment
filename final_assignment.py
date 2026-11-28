@@ -5644,7 +5644,21 @@ lgb_final.fit(X_train_pool, y_train_pool)
 
 lgb_test_probs = lgb_final.predict_proba(X_test)[:, 1]
 
-os.environ["TABPFN_TOKEN"] = "tabpfn_sk_UmJkUHtrtVwOQ54VayOXes09jXsGQAAtl9HHhX9wmeQ"
+"""### TabPFN authentication
+
+**Authentication requirement:** Running the TabPFN experiments requires a valid Prior Labs authentication token and acceptance of the applicable model license. Before executing this section, add a secret named `TABPFN_TOKEN` in Google Colab's Secrets panel and grant notebook access. The token is loaded at runtime and is intentionally excluded from this notebook and repository. Without a valid token and the required license acceptance, the TabPFN experiments cannot be reproduced.
+"""
+
+from google.colab import userdata
+
+tabpfn_token = userdata.get("TABPFN_TOKEN")
+if not tabpfn_token:
+    raise RuntimeError(
+        "Missing TABPFN_TOKEN. Add it to Google Colab Secrets before running TabPFN."
+    )
+
+os.environ["TABPFN_TOKEN"] = tabpfn_token
+del tabpfn_token
 
 from tabpfn import TabPFNClassifier
 from tabpfn.constants import ModelVersion
