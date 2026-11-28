@@ -50313,7 +50313,7 @@ print(X_engineered.dtypes.value_counts())
 
 ### Model selection, development, and evaluation
 
-**Execution gate before submission:** The LightGBM early-stopping procedure has been corrected to select iterations using an inner split of each outer training fold. Re-run the model-development cells and all downstream OOF-based segmentation, capacity, and business-impact cells before relying on their reported numbers. Existing values from the previous run are historical context and are not final results.
+**Execution gate before submission:** The LightGBM early-stopping procedure has been corrected to select iterations using an inner split of each outer training fold. Re-run the model-development and independent holdout cells, then all downstream OOF-based segmentation, capacity, and business-impact cells. Refresh the associated numerical narrative before relying on any reported model or business-impact results. Existing values from the previous run are historical context and are not final results.
 
 **Output note:** Cached rendered charts and HTML tables have been removed from the notebook to keep the file compact. Re-run the relevant cells to regenerate these visual outputs; plain-text outputs are retained where available.
 
