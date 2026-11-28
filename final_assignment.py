@@ -8,15 +8,125 @@ Original file is located at
 
 # **GCI World 2026 Winter Final Assignment**
 
+## 1. Introduction
+
+### Assignment context and business problem
+
+Company A supplied two customer-level datasets, `Client.csv` and `Record.csv`, containing demographic, account, equipment, usage, revenue, and churn information. The files are joined using `Customer_ID` after key checks, with a one-to-one merge producing 100,000 customer observations. The supplied documentation defines the binary `churn` label as whether a customer discontinued service during days 31–60 after the observation date.
+
+The assignment investigates how a wireless telecommunications provider could use customer data to support retention decisions. The central business question is: **How can Company A prioritize retention efforts by combining predicted churn risk with customer value when intervention capacity is limited?** The observed churn-label share in this dataset is not treated as the company's population churn rate because the sampling design and population coverage are undocumented.
+
+### Analytical objectives
+
+1. Validate the structure, quality, definitions, and limitations of the supplied customer data.
+2. Explore customer demographics, account tenure, equipment, service usage, revenue, and relationships with the churn label.
+3. Assess candidate business problems and define a retention-prioritization use case supported by the available data.
+4. Develop and compare predictive approaches, including LightGBM and TabPFN, while separating cross-validation results from independent holdout results.
+5. Combine out-of-fold churn-risk estimates with a revenue-based customer-value proxy to examine risk–value segments and capacity-constrained selection strategies.
+6. Estimate illustrative business scenarios under explicit intervention-effectiveness assumptions and identify the validation required before operational use.
+
+### Methodology and proposed solution
+
+The analysis proceeds through data retrieval and key validation, data understanding and provenance assessment, exploratory and multivariate analysis, feature preparation and engineering, model development and evaluation, risk–value segmentation, and retrospective capacity and scenario analysis. LightGBM is assessed using stratified outer-fold validation with early-stopping iteration selection confined to each outer training fold. A separate sampled holdout experiment compares LightGBM, TabPFN, and a probability-averaging blend; these holdout metrics are not interchangeable with the cross-validation results.
+
+The proposed solution is a **Risk–Value-Based Customer Retention Prioritization System**. It uses predicted churn risk and average monthly revenue (`rev_Mean`) as separate decision dimensions to help rank customers when retention capacity is constrained. The revenue measure is a proxy for relative customer value, not customer lifetime value or profitability. The capacity and intervention-effectiveness analyses are retrospective simulations, not causal evidence that a campaign will prevent churn or protect revenue.
+
 ## Imports
 """
 
-from google.colab import drive
-import os
-from pathlib import Path
-import pandas as pd
-import numpy as np
+from google.colab import (
+    drive,
+)
+from itertools import (
+    combinations,
+)
+from lightgbm import (
+    LGBMClassifier,
+)
+from matplotlib.ticker import (
+    PercentFormatter,
+)
+from pathlib import (
+    Path,
+)
+from scipy.cluster.hierarchy import (
+    dendrogram,
+    fcluster,
+    linkage,
+)
+from scipy.spatial.distance import (
+    squareform,
+)
+from scipy.stats import (
+    MonteCarloMethod,
+    chi2_contingency,
+    fisher_exact,
+    kruskal,
+    mannwhitneyu,
+)
+from sklearn.cluster import (
+    KMeans,
+)
+from sklearn.compose import (
+    ColumnTransformer,
+)
+from sklearn.decomposition import (
+    PCA,
+)
+from sklearn.impute import (
+    SimpleImputer,
+)
+from sklearn.linear_model import (
+    LogisticRegression,
+)
+from sklearn.metrics import (
+    adjusted_rand_score,
+    average_precision_score,
+    brier_score_loss,
+    calinski_harabasz_score,
+    davies_bouldin_score,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+    silhouette_score,
+)
+from sklearn.mixture import (
+    GaussianMixture,
+)
+from sklearn.model_selection import (
+    StratifiedKFold,
+    cross_val_predict,
+    cross_validate,
+    train_test_split,
+)
+from sklearn.pipeline import (
+    Pipeline,
+)
+from sklearn.preprocessing import (
+    OneHotEncoder,
+    StandardScaler,
+)
+from statsmodels.stats.contingency_tables import (
+    Table2x2,
+)
+from statsmodels.stats.multitest import (
+    multipletests,
+)
+from statsmodels.stats.outliers_influence import (
+    variance_inflation_factor,
+)
+from statsmodels.tools.tools import (
+    add_constant,
+)
+import lightgbm as lgb
 import matplotlib.pyplot as plt
+import numpy as np
+import os
+import pandas as pd
+import seaborn as sns
+import statsmodels.api as sm
+import time
 
 """## Data Retrieval
 
@@ -61,9 +171,8 @@ dataset = pd.merge(
 The initial state of the combined dataset will be save to avoid accidental modifications and ensure reproducibility.
 """
 
-from pathlib import Path
 
-dataset.to_csv(Path("./Telecom.csv"))
+dataset.to_csv(Path("./Telecom.csv"), index=False)
 
 """## Data Understanding
 
@@ -103,12 +212,18 @@ display(dataset.dtypes.value_counts())
 
 """Data types are **consistent** across all columns."""
 
+mixed_type_columns = []
+
 for col in dataset.columns:
     type_counts = dataset[col].dropna().apply(type).value_counts()
     if len(type_counts) > 1:
+        mixed_type_columns.append(col)
         print(f"Mixed types in '{col}':\n{type_counts}\n")
-if len(type_counts) == 1:
-  print("Data types are consistent.")
+
+if not mixed_type_columns:
+    print("Data types are consistent across all columns.")
+else:
+    print(f"Columns with mixed types: {mixed_type_columns}")
 
 """### Duplicate Checking
 
@@ -659,7 +774,6 @@ conditional_prob("ownrent", "numbcars")
 
 conditional_prob("HHstatin", "numbcars")
 
-from scipy.stats import fisher_exact
 
 mask = dataset.loc[
     dataset["infobase"] == "M",
@@ -677,7 +791,6 @@ display(table)
 print("Odds ratio:", odds_ratio)
 print("P-value:", p_value)
 
-from statsmodels.stats.contingency_tables import Table2x2
 
 table = Table2x2(
     [[40220, 21857],
@@ -730,7 +843,6 @@ display(table)
 print("Odds ratio:", odds_ratio)
 print("P-value:", p_value)
 
-import statsmodels.api as sm
 
 y = dataset["churn"].astype(float)
 
@@ -812,7 +924,6 @@ missing_summary = pd.DataFrame({
 
 display(missing_summary)
 
-from itertools import combinations
 
 pairwise_results = []
 
@@ -931,7 +1042,6 @@ for group, col in mask_groups.items():
 tenure_comparison = pd.DataFrame(tenure_results)
 display(tenure_comparison.round(2))
 
-from scipy.stats import mannwhitneyu
 
 test_results = []
 
@@ -960,7 +1070,6 @@ for group, col in mask_groups.items():
 tenure_tests = pd.DataFrame(test_results)
 display(tenure_tests)
 
-from statsmodels.stats.multitest import multipletests
 
 tenure_tests["p_adjusted"] = multipletests(
     tenure_tests["p_value"],
@@ -992,7 +1101,6 @@ for group, col in mask_groups.items():
 equipment_comparison = pd.DataFrame(equipment_results)
 display(equipment_comparison.round(2))
 
-from scipy.stats import mannwhitneyu
 
 equipment_tests = []
 
@@ -1030,7 +1138,6 @@ equipment_tests["p_adjusted"] = multipletests(
 
 display(equipment_tests.round(5))
 
-from scipy.stats import chi2_contingency
 
 categorical_cols = ["dualband", "refurb_new", "area"]
 
@@ -1080,8 +1187,6 @@ categorical_tests["p_adjusted"] = multipletests(
 
 display(categorical_tests.round(5))
 
-from scipy.stats import chi2_contingency, MonteCarloMethod
-from statsmodels.stats.multitest import multipletests
 
 categorical_results = []
 
@@ -1238,7 +1343,6 @@ It is apparent that one effective use of these datasets is to be used for client
 """
 
 # @title Churn rate
-import matplotlib.pyplot as plt
 
 percentage = record.churn.mean()
 
@@ -1372,9 +1476,9 @@ During the 2000s, the U.S. wireless telecommunications industry experienced subs
 
 Despite this revenue growth, average revenue per unit did not increase proportionately. CTIA's reported monthly ARPU declined from $49.79 in 2001 to $47.53 in 2010. This indicates that industry expansion was associated substantially with subscriber growth and increased service adoption rather than sustained increases in average revenue per subscriber.
 
-The competitive environment consisted of several nationwide operators, including AT&T, Verizon Wireless, Sprint Nextel, and T-Mobile, alongside regional carriers, smaller operators, and Mobile Virtual Network Operators. The FCC's 2008 competition report documented more than 150 terrestrial mobile wireless carriers and substantial local competition. However, nationwide operators benefited from broader network coverage, infrastructure, and spectrum resources.
+The competitive environment consisted of several nationwide operators, including AT&T, Verizon Wireless, Sprint Nextel, and T-Mobile, alongside regional carriers, smaller operators, and Mobile Virtual Network Operators. The FCC's mobile-wireless competition reporting [R3] documented more than 150 terrestrial mobile wireless carriers and substantial local competition. However, nationwide operators benefited from broader network coverage, infrastructure, and spectrum resources.
 
-The industry's revenue model was also changing. Traditional voice services remained important, but the revenue generated per voice minute declined as subscribers increasingly consumed more minutes through larger allowances and lower per-minute pricing. At the same time, messaging and other mobile data services became increasingly important revenue sources. The FCC reported that wireless data revenue increased from 0.9% of total service revenue in 2001 to 23.2% in 2008.
+The industry's revenue model was also changing. Traditional voice services remained important, but the revenue generated per voice minute declined as subscribers increasingly consumed more minutes through larger allowances and lower per-minute pricing. At the same time, messaging and other mobile data services became increasingly important revenue sources. The FCC's mobile-wireless competition reporting [R3] reported that wireless data revenue increased from 0.9% of total service revenue in 2001 to 23.2% in 2008.
 
 Competition increasingly involved service differentiation and perceived customer value. Providers introduced additional plan features, unlimited calling options, mobile-to-mobile benefits, and bundled services. Prepaid offerings also evolved beyond traditional pay-as-you-go arrangements toward unlimited service packages.
 
@@ -1416,7 +1520,6 @@ Congressional Research Service. (2010). Spectrum Policy in the Age of Broadband.
 Cramton, P., Skrzypacz, A., & Wilson, R. (2007). The 700 MHz Spectrum Auction. Research paper.
 """
 
-import matplotlib.pyplot as plt
 
 years = [2003, 2004, 2005, 2006, 2007, 2008]
 hhi = [2151, 2450, 2674, 2706, 2674, 2848]
@@ -1644,8 +1747,6 @@ Pew Research Center. (2012). Privacy and Data Management on Mobile Devices. Read
 Federal Communications Commission. (2013). Declaratory Ruling on Customer Proprietary Network Information (FCC 13-89). Read ruling. Regulatory context for customer information protection.
 """
 
-import pandas as pd
-import matplotlib.pyplot as plt
 
 activities = pd.DataFrame({
     "Activity": [
@@ -1705,8 +1806,6 @@ References:
 6. Congressional Research Service. (2005). Wireless Technology and Spectrum Demand: Third Generation (3G) and Beyond. Read report.
 """
 
-import pandas as pd
-import matplotlib.pyplot as plt
 
 smartphone_data = pd.DataFrame({
     "Category": [
@@ -1800,11 +1899,11 @@ plt.show()
 
 ##### Contemporary U.S. Wireless Market (2025–2026)
 
-The contemporary U.S. wireless industry is a mature and highly connected market characterized by widespread 5G adoption, growing mobile data consumption, and competition among major network operators and mobile virtual network operators. CTIA reported approximately 603 million wireless connections in 2025, of which around 304 million were 5G-enabled. Annual mobile data consumption reached 159.3 trillion MB, reflecting the increasing importance of mobile broadband and connected devices.
+The contemporary U.S. wireless industry is a mature and highly connected market characterized by widespread 5G adoption, growing mobile data consumption, and competition among major network operators and mobile virtual network operators. CTIA reported approximately 603 million wireless connections in 2025 [R17], of which around 304 million were 5G-enabled. Annual mobile data consumption reached 159.3 trillion MB, reflecting the increasing importance of mobile broadband and connected devices.
 
-Despite widespread 5G availability, geographic differences remain. The FCC estimated that approximately 95.2% of the U.S. population had access to qualifying 5G-NR coverage as of June 2025. However, coverage reached 99.3% in urban areas compared with 79.0% in rural areas. This indicates that network availability and competitive conditions continue to vary across geographic markets.
+Despite widespread 5G availability, geographic differences remain. The FCC estimated that approximately 95.2% of the U.S. population had access to qualifying 5G-NR coverage as of June 2025 [R19]. However, coverage reached 99.3% in urban areas compared with 79.0% in rural areas. This indicates that network availability and competitive conditions continue to vary across geographic markets.
 
-Pricing competition remains important. Inflation-adjusted wireless service prices have declined, while providers continue to offer different plans and service models. Nevertheless, consumer research indicates that perceived value, pricing transparency, and ease of understanding service plans remain relevant to customer satisfaction. Customer experience also extends beyond network performance to include billing, digital account management, customer support, and problem resolution.
+Pricing competition remains important. Inflation-adjusted wireless service prices have declined, while providers continue to offer different plans and service models. Nevertheless, consumer research indicates that perceived value, pricing transparency, and ease of understanding service plans remain relevant to customer satisfaction [R24, R23]. Customer experience also extends beyond network performance to include billing, digital account management, customer support, and problem resolution.
 
 Technology developments are creating additional opportunities. These include 5G Standalone networks, Fixed Wireless Access, direct-to-device satellite connectivity, and AI-driven network automation. These technologies may enable new services and operational efficiencies, although some remain at an early stage of commercial development.
 
@@ -1890,11 +1989,11 @@ plt.show()
 
 ### Customer Retention and Value-Based Customer Management in the Contemporary U.S. Wireless Market
 
-Customer retention is an important economic concern in the U.S. wireless telecommunications industry. The FCC's 2024 Communications Marketplace Report identifies revenue loss and increased customer-acquisition expenses as consequences of higher churn. It reported an industry-wide wireless churn rate of 18.5% in 2023, while prepaid churn was substantially higher at 37.3%. These differences demonstrate that churn varies across customer and service categories.
+Customer retention is an important economic concern in the U.S. wireless telecommunications industry. The FCC's 2024 Communications Marketplace Report [R20] identifies revenue loss and increased customer-acquisition expenses as consequences of higher churn. It reported an industry-wide wireless churn rate of 18.5% in 2023, while prepaid churn was substantially higher at 37.3%. These differences demonstrate that churn varies across customer and service categories.
 
-Customer switching is influenced by several factors, including high prices, slow data speeds, and less attractive service-plan features. Customer experience and perceived value are also relevant. J.D. Power's 2025 U.S. Wireless Retail Experience Study found that only 34% of customers believed their wireless service had improved in value. Its 2026 carrier satisfaction research also associated easier problem resolution with higher customer satisfaction.
+Customer switching is influenced by several factors, including high prices, slow data speeds, and less attractive service-plan features. Customer experience and perceived value are also relevant. J.D. Power's 2025 U.S. Wireless Retail Experience Study [R22] found that only 34% of customers believed their wireless service had improved in value. Its 2026 carrier satisfaction research [R23] also associated easier problem resolution with higher customer satisfaction.
 
-Wireless providers recognize the relationship between customer value and retention. AT&T's 2025 Annual Report identifies converged customers as particularly valuable, reporting that they exhibit lower churn, higher service adoption, more wireless lines, and longer tenure. Research on personalized retention offers in mobile telecommunications also provides evidence that targeted anti-churn campaigns can positively affect customer retention.
+Wireless providers recognize the relationship between customer value and retention. AT&T's 2025 Annual Report [R21] identifies converged customers as particularly valuable, reporting that they exhibit lower churn, higher service adoption, more wireless lines, and longer tenure. Research on personalized retention offers in mobile telecommunications also provides evidence that targeted anti-churn campaigns can positively affect customer retention [R27].
 
 These findings support a customer-management approach that considers both the likelihood of churn and the economic importance of the customer relationship. A retention strategy based exclusively on churn risk may overlook valuable customers, while a strategy based exclusively on revenue may fail to prioritize customers with elevated churn risk.
 
@@ -1915,9 +2014,6 @@ Read research abstract — evidence on personalized retention offers.
 7. Mozer, M. C., et al. (2000). Predicting Subscriber Dissatisfaction and Improving Retention in the Wireless Telecommunications Industry. IEEE Transactions on Neural Networks.
 """
 
-import matplotlib.pyplot as plt
-import pandas as pd
-from matplotlib.ticker import PercentFormatter
 
 churn_data = pd.DataFrame({
     "Customer type": ["Postpaid phone", "Prepaid"],
@@ -2453,7 +2549,6 @@ zero_profile = pd.DataFrame({
 
 display(zero_profile.round(2))
 
-import matplotlib.pyplot as plt
 
 plot_groups = {
     "Call activity": [
@@ -2706,9 +2801,6 @@ Overall, this investigation identifies substantial redundancy among cumulative a
 #### Financial variables vs. usage
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
 pairs = [
     ("rev_Mean", "mou_Mean"),
@@ -2774,9 +2866,6 @@ Overall, these findings indicate that customer spending and telecommunications a
 #### Tenure vs. behavior
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
 tenure_vars = [
     "rev_Mean",
@@ -2884,9 +2973,6 @@ Overall, tenure alone has a relatively weak relationship with monthly customer s
 #### Equipment vs. behavior
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
 equipment_vars = [
     "eqpdays", "hnd_price",
@@ -2986,9 +3072,6 @@ Overall, equipment characteristics are associated with differences in customer b
 #### Household profiles vs. behavior
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
 household_vars = [
     "ownrent", "dwlltype", "adults",
@@ -3072,10 +3155,6 @@ Overall, household attributes are associated with differences in observed custom
 #### Geographic Variation
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-from scipy.stats import kruskal
 
 metrics = [
     "rev_Mean", "totmrc_Mean", "mou_Mean",
@@ -3181,15 +3260,7 @@ Overall, the EDA suggests that customer financial behavior, telecommunications a
 #### Multivariate correlation and redundancy analysis
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-import seaborn as sns
 
-from scipy.cluster.hierarchy import (
-    linkage, dendrogram, fcluster
-)
-from scipy.spatial.distance import squareform
 
 features = [
     "rev_Mean", "totmrc_Mean", "totrev", "adjrev",
@@ -3339,11 +3410,7 @@ Overall, the analysis identifies substantial redundancy among selected predictor
 ##### Multicollinearity diagnostics using VIF
 """
 
-import pandas as pd
-import numpy as np
 
-from statsmodels.stats.outliers_influence import variance_inflation_factor
-from statsmodels.tools.tools import add_constant
 
 features = [
     "rev_Mean", "totmrc_Mean", "totrev", "adjrev",
@@ -3421,12 +3488,7 @@ Overall, the analysis identifies potential coefficient instability and interpret
 ##### Principal Component Analysis
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
-from sklearn.preprocessing import StandardScaler
-from sklearn.decomposition import PCA
 
 features = [
     "rev_Mean", "totmrc_Mean", "totrev", "adjrev",
@@ -3613,21 +3675,8 @@ Overall, the analysis indicates that the selected numerical features contain sub
 #### Customer profiling and segmentation
 """
 
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
 
-from sklearn.preprocessing import StandardScaler
-from sklearn.decomposition import PCA
-from sklearn.cluster import KMeans
-from sklearn.mixture import GaussianMixture
 
-from sklearn.metrics import (
-    silhouette_score,
-    calinski_harabasz_score,
-    davies_bouldin_score,
-    adjusted_rand_score
-)
 
 features = [
     "rev_Mean", "totmrc_Mean", "totrev", "adjrev",
@@ -3874,9 +3923,6 @@ Overall, the exploratory segmentation identifies two broad customer profiles dif
 ### Business-Outcome Assessment
 """
 
-from sklearn.metrics import roc_auc_score
-import numpy as np
-import pandas as pd
 
 target = "churn"
 
@@ -3927,9 +3973,6 @@ churn_numeric_comparison = (
 
 churn_numeric_comparison.head(15)
 
-from scipy.stats import chi2_contingency
-import numpy as np
-import pandas as pd
 
 categorical_features = [
     "hnd_webcap",
@@ -3987,7 +4030,6 @@ Overall, churn is a plausible candidate outcome for a predictive analysis becaus
 An important limitation concerns temporal validity. Although churn is defined over days 31–60 after the observation date, the reference periods of several predictor variables are not fully specified. Their availability before the prediction point must therefore be established before using them in a predictive model. Otherwise, the model could incorporate information that would not have been available when a business decision was made.
 """
 
-import pandas as pd
 
 temporal_groups = {
     "explicit_lookback": [
@@ -4090,17 +4132,8 @@ Therefore, the dataset does not provide sufficient information to certify the en
 This limitation does not establish that the dataset contains temporal leakage. Rather, it identifies an unresolved documentation constraint that must be acknowledged when interpreting predictive performance.
 """
 
-import numpy as np
-import pandas as pd
 
-from sklearn.compose import ColumnTransformer
-from sklearn.pipeline import Pipeline
-from sklearn.impute import SimpleImputer
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, cross_validate
 
-from lightgbm import LGBMClassifier
 
 
 
@@ -4341,9 +4374,6 @@ Service experience improvement is relevant to the wireless industry, but the dat
 Based on the initial comparison, customer retention, customer value optimization, and customer segmentation offer the strongest opportunities for further investigation. A particularly promising direction is to combine customer retention risk with financial contribution to prioritize retention resources according to potential economic value. However, the final business problem should be selected only after validating the sampling procedure, temporal limitations, and commercial usefulness of the available customer information.
 """
 
-import numpy as np
-import pandas as pd
-from sklearn.metrics import roc_auc_score
 
 value_cols = [
     "rev_Mean",
@@ -4467,8 +4497,6 @@ tenure_value_profile.round(4)
 
 """The churn-label share varies across customer-tenure groups, reaching its highest value among customers with 13–24 months of tenure (51.72%). The share does not follow a consistent increasing or decreasing trend across tenure groups. Customers with 49 or more months of tenure have the lowest observed share (44.31%), but this group contains only 1,045 observations. Tenure should therefore be considered when evaluating customer revenue and retention patterns, particularly because cumulative revenue measures are influenced by the length of the customer relationship."""
 
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
-from sklearn.metrics import roc_auc_score, average_precision_score, brier_score_loss
 
 cv = StratifiedKFold(
     n_splits=5,
@@ -4537,8 +4565,6 @@ priority_summary = (
 
 priority_summary
 
-import matplotlib.pyplot as plt
-import seaborn as sns
 
 plot_data = (
     customer_analysis
@@ -4657,9 +4683,6 @@ Supporting evidence
 ### Churn risk classification
 """
 
-import matplotlib.pyplot as plt
-import seaborn as sns
-import numpy as np
 
 risk_analysis = pd.DataFrame({
     "risk_score": oof_predictions,
@@ -4697,11 +4720,6 @@ risk_analysis.groupby("churn")["risk_score"].quantile(
     [0.10, 0.25, 0.50, 0.75, 0.90]
 ).unstack().round(4)
 
-from sklearn.metrics import (
-    precision_score,
-    recall_score,
-    f1_score
-)
 
 thresholds = np.arange(0.30, 0.81, 0.05)
 
@@ -5146,7 +5164,6 @@ change_corr = window_data[change_cols].corr(method="spearman")
 
 display(change_corr.round(3))
 
-from sklearn.metrics import roc_auc_score
 
 for col in change_cols:
 
@@ -5388,7 +5405,6 @@ print("Baseline:", X_base.shape)
 print("Engineered:", X_engineered.shape)
 print("Target:", y.shape)
 
-from sklearn.model_selection import StratifiedKFold
 
 cv = StratifiedKFold(
     n_splits=5,
@@ -5436,7 +5452,12 @@ print(X_engineered.dtypes.value_counts())
 """## Experimentation and Model Selection
 
 ### Model selection, development, and evaluation
+
+**Execution gate before submission:** The LightGBM early-stopping procedure has been corrected to select iterations using an inner split of each outer training fold. Re-run the model-development and independent holdout cells, then all downstream OOF-based segmentation, capacity, and business-impact cells. Refresh the associated numerical narrative before relying on any reported model or business-impact results. Existing values from the previous run are historical context and are not final results.
+
+**Output note:** Cached rendered charts and HTML tables have been removed from the notebook to keep the file compact. Re-run the relevant cells to regenerate these visual outputs; plain-text outputs are retained where available.
 """
+
 
 import torch
 import tabpfn
@@ -5453,16 +5474,9 @@ if torch.cuda.is_available():
 else:
     print("Running on CPU")
 
-import lightgbm as lgb
-import numpy as np
-import pandas as pd
-import time
+tabpfn_device = "cuda" if torch.cuda.is_available() else "cpu"
 
-from sklearn.metrics import (
-    roc_auc_score,
-    average_precision_score,
-    brier_score_loss
-)
+
 
 lgb_params = {
     "objective": "binary",
@@ -5619,7 +5633,6 @@ for metric in ["oof_auc", "oof_ap", "oof_brier"]:
 
     print(f"{metric}: {difference:+.6f}")
 
-from sklearn.model_selection import train_test_split
 
 sample_idx, _ = train_test_split(
     np.arange(len(y)),
@@ -5688,12 +5701,13 @@ if not tabpfn_token:
 os.environ["TABPFN_TOKEN"] = tabpfn_token
 del tabpfn_token
 
+
 from tabpfn import TabPFNClassifier
 from tabpfn.constants import ModelVersion
 
 tabpfn = TabPFNClassifier.create_default_for_version(
     ModelVersion.V3_5,
-    device="cuda"
+    device=tabpfn_device
 )
 
 start = time.time()
@@ -5708,11 +5722,6 @@ tabpfn_test_probs = tabpfn.predict_proba(X_test)[:, 1]
 
 tabpfn_inference_time = time.time() - start
 
-from sklearn.metrics import (
-    roc_auc_score,
-    average_precision_score,
-    brier_score_loss
-)
 
 results = []
 
@@ -5795,7 +5804,7 @@ final_lgb_probs = final_lgb.predict_proba(
 
 final_tabpfn = TabPFNClassifier.create_default_for_version(
     ModelVersion.V3_5,
-    device="cuda"
+    device=tabpfn_device
 )
 
 final_tabpfn.fit(X_final_train, y_final_train)
@@ -6109,7 +6118,7 @@ Risk-only prioritization consistently achieved the highest concentration of chur
 
 The combined risk–value strategy selected the same number of customers but achieved a lower churn-label share of 69.43%, capturing 6,943 churn-labeled observations. However, its selected customers had a mean monthly revenue of 91.91, compared with 51.84 under risk-only prioritization.
 
-This represents approximately a 77.3% higher mean monthly revenue among selected customers. The combined strategy therefore demonstrated a trade-off between churn identification and customer-value concentration.
+This represents approximately a 77.3% higher mean monthly revenue per selected customer. This is a per-customer average comparison, not the total revenue represented by each selected group. The combined strategy therefore demonstrated a trade-off between churn identification and customer-value concentration.
 
 The value-only strategy selected customers with higher average revenue but achieved churn-label shares close to the overall sample proportion, demonstrating that customer value alone does not adequately identify churn risk.
 
@@ -6118,8 +6127,6 @@ Overall, the simulation illustrates the potential value of integrating churn ris
 These results represent retrospective prioritization outcomes rather than realized retention benefits. Revenue represented among selected customers must not be interpreted as revenue protected, and churn-labeled customers cannot be assumed to have been retained through intervention.
 """
 
-import matplotlib.pyplot as plt
-import seaborn as sns
 
 plot_data = impact_results.copy()
 plot_data["capacity_label"] = (
@@ -6251,7 +6258,7 @@ At 5% and 10% intervention capacity, the selected customers consisted entirely o
 
 The 10% capacity scenario was examined as the primary illustrative business case. The risk–value strategy selected 10,000 customers, of whom 6,943 subsequently had a churn label. Their average monthly revenue was 91.91, representing approximately 919,098 in sample monthly revenue.
 
-Compared with risk-only prioritization, the risk–value strategy represented approximately 80.5% more monthly revenue among selected customers, although it captured 964 fewer churn-labeled observations. This illustrates the trade-off between maximizing churn identification and prioritizing customers with greater revenue contribution.
+Compared with risk-only prioritization, the risk–value strategy represented approximately 80.5% more total sample monthly revenue among selected customers, although it captured 964 fewer churn-labeled observations. This total-revenue comparison is distinct from the 77.3% difference in mean monthly revenue per selected customer reported above. This illustrates the trade-off between maximizing churn identification and prioritizing customers with greater revenue contribution.
 
 A further sensitivity analysis explored hypothetical intervention effectiveness rates of 5%, 10%, and 20%. Under the 10% assumption, approximately 694 customers could potentially be retained, corresponding to an estimated monthly revenue proxy of 63,321 and an annualized proxy of 759,851.
 
@@ -6262,9 +6269,6 @@ For Company A, the proposed system offers a structured approach to allocating li
 ### Post-business scenario
 """
 
-import matplotlib.pyplot as plt
-import seaborn as sns
-import pandas as pd
 
 capacity_breakdown["segment"] = (
     capacity_breakdown["risk_category"].str.replace(" Risk", "", regex=False)
@@ -6324,12 +6328,16 @@ ax.set_axisbelow(True)
 plt.tight_layout()
 plt.show()
 
-sensitivity_df = pd.DataFrame({
-    "Intervention Effectiveness": ["5%", "10%", "20%"],
-    "Estimated Retained Customers": [347.15, 694.30, 1388.60],
-    "Monthly Revenue Proxy": [31660.46, 63320.91, 126641.83],
-    "Annualized Revenue Proxy": [379925.48, 759850.96, 1519701.92]
-})
+sensitivity_df = retention_sensitivity.rename(columns={
+    "intervention_effectiveness": "Intervention Effectiveness",
+    "estimated_retained_customers": "Estimated Retained Customers",
+    "monthly_revenue_proxy": "Monthly Revenue Proxy",
+    "annualized_revenue_proxy": "Annualized Revenue Proxy"
+}).copy()
+
+sensitivity_df["Intervention Effectiveness"] = (
+    sensitivity_df["Intervention Effectiveness"].map(lambda value: f"{value:.0%}")
+)
 
 plt.figure(figsize=(10, 6))
 
@@ -6367,8 +6375,6 @@ A sensitivity analysis was conducted to examine how different hypothetical inter
 These figures represent sample-based illustrative scenarios, not forecasts of Company A's actual financial performance. They rely on assumed intervention effectiveness and continued customer revenue, without accounting for contribution margins, intervention costs, discounts, or changes in customer spending.
 
 The proposed system should therefore be viewed as a mechanism for improving the allocation of retention resources rather than a guarantee of reduced churn or increased revenue. Its actual business impact must be validated through controlled retention experiments that measure incremental customer retention and contribution margin after intervention costs.
-
-## Recomendations
 
 ## Recommendations
 
@@ -6436,5 +6442,68 @@ The proposed approach provides Company A with a structured path toward more info
 
 ## Assumptions, interpretations, and limitations
 
+### Dataset and sampling assumptions
+- The supplied files are assumed to describe the same customer population and observation period because their customer keys match and the merge validates as one-to-one. This structural agreement does not independently establish provenance, sampling design, or population coverage.
+- The dataset contains 100,000 observations, with 49,562 churn labels (49.562%). The sampling process is undocumented; this proportion is descriptive of the supplied sample and must not be presented as Company A's population churn rate.
+- The supplied definition assigns churn to service discontinuation during days 31–60 after an observation date. The exact observation date and the date ranges used to construct individual predictors are not available in the supplied documentation.
+
+### Feature interpretation and temporal validity
+- Several categorical encodings and abbreviated variable definitions remain unresolved. Interpretations based on observed patterns or external documentation are hypotheses unless confirmed by Company A's authoritative data dictionary.
+- Predictor measurement windows and feature-availability timestamps are incomplete. The analysis therefore cannot conclusively establish that every predictor would have been available at the intended scoring time. Potential temporal leakage remains a material deployment risk; a production model requires a documented prediction timestamp and a feature-level availability audit.
+- Removing the `ethnic` field reduces direct use of that sensitive attribute, but does not guarantee fairness or eliminate proxy effects. Other variables may correlate with protected characteristics. Any operational deployment requires appropriate legal review and segment-level fairness and outcome monitoring.
+- Missingness is uneven across variables. Missing values may reflect data-collection or source-availability processes rather than random absence; imputation and interpretation should account for these patterns.
+
+### Modeling and evaluation limitations
+- Stratified cross-validation estimates performance under the observed sampling and split design. It does not establish temporal generalization, population representativeness, or performance on current Company A customers.
+- LightGBM outer-fold validation selects the boosting iteration using an inner split of each outer training fold. The independent holdout experiment uses a separate 10,000-observation sample and should be interpreted separately from the full-sample out-of-fold results. The two evaluation designs must not be mixed when ranking models.
+- The TabPFN experiment requires the appropriate library version, a valid `TABPFN_TOKEN` Colab secret, and acceptance of the applicable model license. Results may depend on the service/model version and execution environment.
+- Model selection should consider discrimination, calibration, stability, runtime, licensing, integration, and monitoring—not a single holdout metric. No temporal validation against a verified observation date is available in this assignment.
+
+### Customer value, thresholds, and prioritization policy
+- `rev_Mean` is treated as a relative monthly revenue proxy because its currency/unit is not specified in the supplied materials. It is not contribution margin, profitability, or customer lifetime value. Costs, discounts, acquisition expenses, and future cash flows are unavailable.
+- Median-based risk and value thresholds are sample-relative analytical choices, not validated business cutoffs. Thresholds and segment policies must be recalibrated with Company A's operational data and retention capacity.
+- Risk–value prioritization deliberately trades off the number of churn-labeled customers captured against the revenue represented among selected customers. The 77.3% comparison refers to mean monthly revenue per selected customer, whereas the 80.5% comparison refers to total sample monthly revenue represented by the selected groups. Neither is revenue protected.
+
+### Intervention and business-impact assumptions
+- The 5%, 10%, and 20% intervention-effectiveness values are hypothetical sensitivity assumptions. The scenario calculation applies these rates to churn-labeled customers selected by the retrospective prioritization exercise; it does not estimate treatment response from randomized or observational causal evidence.
+- The resulting retained-customer counts and monthly/annualized revenue proxies are illustrative arithmetic scenarios. They assume the associated average monthly revenue persists and exclude contribution margins, campaign costs, discounts, servicing costs, revenue changes, and the possibility that targeted customers would remain without intervention.
+- The capacity simulation measures retrospective selection and churn-label concentration. It does not show that the proposed policy causes lower churn or higher revenue. Actual business impact must be measured through controlled experiments, preferably randomized within relevant risk–value segments, using incremental retention and contribution margin after intervention costs.
+
+### Generalizability and deployment
+- The feature environment appears historical, but the exact collection period is unverified. Contemporary industry context is included for business framing and must not be mistaken for evidence that this historical dataset represents current market behavior.
+- Findings should not be generalized to all Company A customers, other carriers, or present-day wireless markets without validation on representative, temporally appropriate company data.
+- The proposed system is a decision-support pilot concept, not a production-ready retention policy. Deployment requires verified feature timing, representative validation data, calibrated probabilities, legal/privacy review, operational capacity definitions, intervention testing, and ongoing data/model/business monitoring.
+
 ## References
+
+The following source register consolidates works and reports named in the market-analysis discussion. Several original source notes did not include stable URLs, DOIs, page numbers, or complete publication metadata; those details have not been invented and should be verified against the original documents before final submission.
+
+- **[R1]** CTIA. Historical wireless industry survey data cited for U.S. wireless connections, service revenue, ARPU, and cell-site counts. Exact survey edition and publication details were not recorded; verify the underlying edition and tables.
+- **[R2]** Federal Communications Commission. (2008). *Trends in Telephone Service*. Verify report version and table/page references.
+- **[R3]** Federal Communications Commission. (2010). *Fourteenth Report: Annual Report and Analysis of Competitive Market Conditions With Respect to Mobile Wireless, Including Commercial Mobile Services* (FCC 10-81).
+- **[R4]** Federal Communications Commission. (2011). *Fifteenth Report: Annual Report and Analysis of Competitive Market Conditions With Respect to Mobile Wireless, Including Commercial Mobile Services* (FCC 11-103).
+- **[R5]** Federal Communications Commission. (2013). *Sixteenth Report: Annual Report and Analysis of Competitive Market Conditions With Respect to Mobile Wireless, Including Commercial Mobile Services* (FCC 13-34).
+- **[R6]** U.S. Government Accountability Office. (2009). *Telecommunications: FCC Needs to Improve Oversight of Wireless Phone Service* (GAO-10-34).
+- **[R7]** U.S. Government Accountability Office. (2010). *Telecommunications: Enhanced Data Collection Could Help FCC Better Analyze Effects of Market Changes* (GAO-10-779).
+- **[R8]** Pew Research Center. (2010). *Mobile Access 2010*.
+- **[R9]** Pew Research Center. (2010). *Cell Phones and American Adults*.
+- **[R10]** Pew Research Center. (2011). *Americans and Their Cell Phones*.
+- **[R11]** Pew Research Center. (2012). *Privacy and Data Management on Mobile Devices*.
+- **[R12]** Federal Communications Commission. (2013). *Declaratory Ruling on Customer Proprietary Network Information* (FCC 13-89).
+- **[R13]** Federal Communications Commission. (2009). *Annual Assessment of the Status of Competition in the Market for Commercial Mobile Radio Services* (FCC 09-93).
+- **[R14]** Congressional Research Service. (2005). *Wireless Technology and Spectrum Demand: Third Generation (3G) and Beyond*.
+- **[R15]** CTIA. *The 4G Decade: Quantifying the Benefits*. Publication year and full report details should be confirmed.
+- **[R16]** Federal Communications Commission. (2014). *Annual Report and Analysis of Competitive Market Conditions With Respect to Mobile Wireless, Including Commercial Mobile Services* (FCC 14-63).
+- **[R17]** CTIA. (2026). *2026 Annual Survey Highlights*.
+- **[R18]** CTIA. (2026). *2026 Wireless Affordability Tracker*.
+- **[R19]** Federal Communications Commission. (2026). *2026 Section 706 Report* (FCC 26-55).
+- **[R20]** Federal Communications Commission. (2024). *2024 Communications Marketplace Report* (FCC 24-136).
+- **[R21]** AT&T. (2025). *2025 Annual Report*.
+- **[R22]** J.D. Power. (2025). *U.S. Wireless Retail Experience Study—Volume 1*.
+- **[R23]** J.D. Power. (2026). *U.S. Wireless Carrier Satisfaction Study—Volume 1*.
+- **[R24]** American Customer Satisfaction Index. (2026). *Telecommunications, Cell Phone, and Smartwatch Study*.
+- **[R25]** T-Mobile. (2025). *2025 Annual Report*.
+- **[R26]** Federal Communications Commission. (2026). *FCC Clears the Way for American Leadership in Next-Gen, Direct-to-Device Connectivity*. Verify release date and document identifier.
+- **[R27]** Mozer, M. C., Wolniewicz, R., Grimes, D. B., Johnson, E., & Kaushansky, H. (2000). “Predicting Subscriber Dissatisfaction and Improving Retention in the Wireless Telecommunications Industry.” *IEEE Transactions on Neural Networks, 11*(3), 690–696. https://doi.org/10.1109/72.846740.
+
 """
