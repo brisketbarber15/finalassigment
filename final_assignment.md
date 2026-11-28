@@ -112,11 +112,6 @@ from statsmodels.stats.outliers_influence import (
 from statsmodels.tools.tools import (
     add_constant,
 )
-from tabpfn import (
-    TabPFNClassifier,
-)
-from tabpfn.constants import (
-    ModelVersion,
 )
 import lightgbm as lgb, matplotlib.pyplot as plt, numpy as np, os, pandas as pd, seaborn as sns, sklearn, statsmodels.api as sm, tabpfn, time, torch
 ```
@@ -50313,6 +50308,10 @@ print(X_engineered.dtypes.value_counts())
 
 ```python
 
+import torch
+import tabpfn
+import sklearn
+
 print("TabPFN:", tabpfn.__version__)
 print("PyTorch:", torch.__version__)
 print("Scikit-learn:", sklearn.__version__)
@@ -50738,6 +50737,9 @@ os.environ["TABPFN_TOKEN"] = "<REDACTED_REVOKED_TOKEN>"
 
 
 ```python
+
+from tabpfn import TabPFNClassifier
+from tabpfn.constants import ModelVersion
 
 tabpfn = TabPFNClassifier.create_default_for_version(
     ModelVersion.V3_5,
